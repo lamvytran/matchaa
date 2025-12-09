@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+
+import React, { useState, useEffect, useRef } from 'react';
 import { GameState, GamePhase, PreparationStep, MatchaOption, CupOption, MilkOption } from './types';
-import { MATCHA_OPTIONS, CUP_OPTIONS, MILK_OPTIONS } from './constants';
+import { MATCHA_OPTIONS, CUP_OPTIONS, MILK_OPTIONS, BACKGROUND_PATTERNS } from './constants';
 import { generateTeaReview } from './services/geminiService';
 import { WhiskingGame } from './components/WhiskingGame';
 import { Button } from './components/Button';
@@ -21,6 +22,7 @@ const INITIAL_STATE: GameState = {
 
 const App: React.FC = () => {
   const [state, setState] = useState<GameState>(INITIAL_STATE);
+  const pourIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   const updateState = (updates: Partial<GameState>) => {
     setState(prev => ({ ...prev, ...updates }));
@@ -30,14 +32,9 @@ const App: React.FC = () => {
     updateState({ phase: GamePhase.SELECTION });
   };
 
-  const handleSelection = (key: 'selectedMatcha' | 'selectedCup' | 'selectedMilk', value: any) => {
+  const handleSelection = (key: 'selectedMatcha' | 'selectedCup' | 'selectedMilk', value: MatchaOption | CupOption | MilkOption) => {
     setState(prev => {
       const next = { ...prev, [key]: value };
-      
-      // Auto advance logic for selection phase
-      if (key === 'selectedMatcha' && !next.selectedCup) {
-        // stay for a sec or wait for explicit next? Let's do instant select for simplicity
-      }
       return next;
     });
   };
@@ -56,18 +53,74 @@ const App: React.FC = () => {
     updateState({ prepStep: PreparationStep.POUR_WATER });
   };
 
-  const handlePourWater = () => {
-    // Simulate pouring with a timeout
-    let level = 0;
-    const interval = setInterval(() => {
-      level += 5;
-      updateState({ waterLevel: level });
-      if (level >= 100) {
-        clearInterval(interval);
-        setTimeout(() => updateState({ prepStep: PreparationStep.WHISK }), 500);
-      }
+  const startPouring = (type: 'water' | 'milk') => {
+    if (pourIntervalRef.current) return;
+    
+    // Prevent starting if already full
+    if (type === 'water' && state.waterLevel >= 100) return;
+    if (type === 'milk' && state.milkLevel >= 100) return;
+
+    pourIntervalRef.current = setInterval(() => {
+      setState(prev => {
+        const currentLevel = type === 'water' ? prev.waterLevel : prev.milkLevel;
+        if (currentLevel >= 100) {
+            // Level reached max, waiting for effect to trigger transition
+            return prev;
+        }
+        
+        // Increment level (Hold speed)
+        const newLevel = Math.min(currentLevel + 2, 100);
+        
+        return {
+          ...prev,
+          [type === 'water' ? 'waterLevel' : 'milkLevel']: newLevel
+        };
+      });
     }, 50);
   };
+
+  const stopPouring = () => {
+    if (pourIntervalRef.current) {
+      clearInterval(pourIntervalRef.current);
+      pourIntervalRef.current = null;
+    }
+  };
+
+  // Clean up interval on unmount
+  useEffect(() => {
+      return () => stopPouring();
+  }, []);
+
+  // Monitor Water Level for completion
+  useEffect(() => {
+    if (state.phase === GamePhase.PREPARATION && state.prepStep === PreparationStep.POUR_WATER && state.waterLevel >= 100) {
+      stopPouring();
+      const timeout = setTimeout(() => {
+        updateState({ prepStep: PreparationStep.WHISK });
+      }, 500);
+      return () => clearTimeout(timeout);
+    }
+  }, [state.phase, state.prepStep, state.waterLevel]);
+
+  const finishGame = (finalWhiskScore: number) => {
+    updateState({ 
+      prepStep: PreparationStep.FINISH, 
+      phase: GamePhase.RESULT, 
+      isReviewLoading: true,
+      whiskScore: finalWhiskScore 
+    });
+  };
+
+  // Monitor Milk Level for completion
+  useEffect(() => {
+    if (state.phase === GamePhase.PREPARATION && state.prepStep === PreparationStep.POUR_MILK && state.milkLevel >= 100) {
+      stopPouring();
+      const timeout = setTimeout(() => {
+         finishGame(state.whiskScore);
+      }, 500);
+      return () => clearTimeout(timeout);
+    }
+  }, [state.phase, state.prepStep, state.milkLevel, state.whiskScore]);
 
   const handleWhiskComplete = (score: number) => {
     updateState({ whiskScore: score });
@@ -78,27 +131,6 @@ const App: React.FC = () => {
         updateState({ prepStep: PreparationStep.POUR_MILK });
       }
     }, 1000);
-  };
-
-  const handlePourMilk = () => {
-    let level = 0;
-    const interval = setInterval(() => {
-      level += 5;
-      updateState({ milkLevel: level });
-      if (level >= 100) {
-        clearInterval(interval);
-        finishGame(state.whiskScore);
-      }
-    }, 50);
-  };
-
-  const finishGame = async (finalWhiskScore: number) => {
-    updateState({ 
-      prepStep: PreparationStep.FINISH, 
-      phase: GamePhase.RESULT, 
-      isReviewLoading: true,
-      whiskScore: finalWhiskScore // Ensure most up to date score is passed
-    });
   };
 
   // Trigger review generation when entering result phase
@@ -116,9 +148,32 @@ const App: React.FC = () => {
   };
 
   // --- Render Functions ---
+  
+  const renderBackground = () => (
+    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 opacity-20">
+      {/* Decorative Sakura Petals */}
+      {[...Array(6)].map((_, i) => (
+        <div 
+          key={`sakura-${i}`}
+          className="absolute animate-float"
+          style={{
+            top: `${Math.random() * 100}%`,
+            left: `${Math.random() * 100}%`,
+            animationDuration: `${10 + Math.random() * 10}s`,
+            transform: `rotate(${Math.random() * 360}deg)`
+          }}
+          dangerouslySetInnerHTML={{ __html: BACKGROUND_PATTERNS.sakura }}
+        />
+      ))}
+      
+      {/* Decorative Bamboo Stalks */}
+      <div className="absolute bottom-0 right-10 opacity-30" dangerouslySetInnerHTML={{ __html: BACKGROUND_PATTERNS.bamboo }} />
+      <div className="absolute bottom-0 left-10 opacity-30 transform -scale-x-100" dangerouslySetInnerHTML={{ __html: BACKGROUND_PATTERNS.bamboo }} />
+    </div>
+  );
 
   const renderStartScreen = () => (
-    <div className="flex flex-col items-center justify-center min-h-screen bg-matcha-100 text-center p-6">
+    <div className="flex flex-col items-center justify-center min-h-screen bg-matcha-100 text-center p-6 relative z-10">
       <div className="mb-8 p-6 bg-white rounded-full shadow-2xl animate-bounce">
         <Sparkles size={64} className="text-matcha-500" />
       </div>
@@ -131,9 +186,9 @@ const App: React.FC = () => {
   const renderSelectionScreen = () => {
     // Determine which sub-step of selection we are on
     let stepTitle = "Choose your Matcha";
-    let options: any[] = MATCHA_OPTIONS;
-    let currentSelection = state.selectedMatcha;
-    let onSelect = (val: any) => handleSelection('selectedMatcha', val);
+    let options: (MatchaOption | CupOption | MilkOption)[] = MATCHA_OPTIONS;
+    let currentSelection: MatchaOption | CupOption | MilkOption | null = state.selectedMatcha;
+    let onSelect = (val: MatchaOption | CupOption | MilkOption) => handleSelection('selectedMatcha', val);
 
     if (state.selectedMatcha && !state.selectedCup) {
       stepTitle = "Choose your Cup";
@@ -150,7 +205,7 @@ const App: React.FC = () => {
     // Finished selection view?
     if (state.selectedMatcha && state.selectedCup && state.selectedMilk) {
         return (
-            <div className="flex flex-col items-center justify-center min-h-screen bg-orange-50 p-6">
+            <div className="flex flex-col items-center justify-center min-h-screen bg-orange-50 p-6 relative z-10">
                 <h2 className="text-4xl font-bold text-stone-700 mb-8">Ready to Brew?</h2>
                 <div className="bg-white p-8 rounded-3xl shadow-lg mb-8 w-full max-w-md border-4 border-stone-200">
                     <div className="flex items-center gap-4 mb-4">
@@ -175,7 +230,7 @@ const App: React.FC = () => {
     }
 
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-cream p-6">
+      <div className="flex flex-col items-center justify-center min-h-screen bg-cream p-6 relative z-10">
         <h2 className="text-3xl font-bold text-stone-700 mb-12">{stepTitle}</h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full max-w-4xl">
           {options.map((opt) => (
@@ -188,9 +243,13 @@ const App: React.FC = () => {
                   : 'border-transparent bg-white/50 hover:border-matcha-200'}`}
             >
               {'imagePath' in opt ? (
-                <img src={opt.imagePath} alt={opt.name} className="w-32 h-32 object-cover rounded-full bg-stone-100" />
+                <img 
+                  src={opt.imagePath} 
+                  alt={opt.name} 
+                  className="w-32 h-32 object-contain drop-shadow-md" 
+                />
               ) : (
-                <div className="w-32 h-32 rounded-full flex items-center justify-center text-4xl" style={{ backgroundColor: opt.color || '#eee' }}>
+                <div className="w-32 h-32 rounded-full flex items-center justify-center text-4xl" style={{ backgroundColor: (opt as MatchaOption | MilkOption).color || '#eee' }}>
                    {/* Visual Placeholder */}
                    {'type' in opt && opt.type === 'none' && <Droplets className="text-blue-400" size={40}/>}
                    {'color' in opt && !('type' in opt) && <div className="w-16 h-16 rounded-full bg-white opacity-20" />} 
@@ -207,13 +266,12 @@ const App: React.FC = () => {
 
   const renderPreparationScreen = () => {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-stone-100 p-6">
+      <div className="flex flex-col items-center justify-center min-h-screen bg-stone-100 p-6 relative z-10">
         <div className="relative w-full max-w-2xl h-[600px] bg-white rounded-[3rem] shadow-2xl border-8 border-white overflow-hidden flex flex-col items-center justify-center">
             
             {/* Steps Progress */}
             <div className="absolute top-8 flex gap-2">
                 {[PreparationStep.SCOOP, PreparationStep.POUR_WATER, PreparationStep.WHISK, PreparationStep.POUR_MILK].map((s, i) => {
-                     // Skip pour milk if not selected
                      if (s === PreparationStep.POUR_MILK && state.selectedMilk?.type === 'none') return null;
                      
                      const isActive = state.prepStep === s;
@@ -245,6 +303,11 @@ const App: React.FC = () => {
                      <h3 className="text-2xl font-bold text-stone-700 mb-8">Pour Hot Water</h3>
                      <div className="relative w-48 h-48 mx-auto mb-8">
                          <div className="w-full h-full rounded-full border-4 border-stone-300 overflow-hidden relative bg-stone-50">
+                             {/* Measurement Line */}
+                             <div className="absolute top-[20%] w-full border-t-2 border-dashed border-stone-400 z-10 opacity-50 flex justify-end px-2">
+                                <span className="text-[10px] text-stone-500 -mt-4">MAX</span>
+                             </div>
+
                              {/* Water filling up */}
                              <div 
                                 className="absolute bottom-0 left-0 w-full bg-blue-100 transition-all duration-100 ease-linear"
@@ -255,7 +318,14 @@ const App: React.FC = () => {
                          </div>
                          
                          {state.waterLevel < 100 && (
-                             <Button onClick={handlePourWater} className="mt-8">Click & Pour</Button>
+                             <Button 
+                                onMouseDown={() => startPouring('water')}
+                                onMouseUp={stopPouring}
+                                onMouseLeave={stopPouring}
+                                onTouchStart={() => startPouring('water')}
+                                onTouchEnd={stopPouring}
+                                className="mt-8 select-none touch-none"
+                             >Hold to Pour</Button>
                          )}
                      </div>
                 </div>
@@ -274,6 +344,11 @@ const App: React.FC = () => {
                  <div className="text-center w-full max-w-md">
                  <h3 className="text-2xl font-bold text-stone-700 mb-8">Add {state.selectedMilk?.name}</h3>
                  <div className="relative w-48 h-64 mx-auto mb-8 bg-transparent border-b-4 border-l-4 border-r-4 border-stone-300 rounded-b-3xl overflow-hidden">
+                     {/* Measurement Line */}
+                     <div className="absolute top-[34%] w-full border-t-2 border-dashed border-stone-400 z-10 opacity-50 flex justify-end px-2">
+                        <span className="text-[10px] text-stone-500 -mt-4">MAX</span>
+                     </div>
+
                      {/* Matcha Base */}
                      <div className="absolute bottom-0 w-full h-1/3" style={{ backgroundColor: state.selectedMatcha?.color }}></div>
                      {/* Milk filling */}
@@ -284,7 +359,14 @@ const App: React.FC = () => {
                  </div>
                  
                  {state.milkLevel < 100 && (
-                     <Button onClick={handlePourMilk}>Pour Milk</Button>
+                     <Button 
+                        onMouseDown={() => startPouring('milk')}
+                        onMouseUp={stopPouring}
+                        onMouseLeave={stopPouring}
+                        onTouchStart={() => startPouring('milk')}
+                        onTouchEnd={stopPouring}
+                        className="select-none touch-none"
+                     >Hold to Pour</Button>
                  )}
             </div>
             )}
@@ -296,7 +378,7 @@ const App: React.FC = () => {
 
   const renderResultScreen = () => {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-matcha-100 p-6">
+      <div className="flex flex-col items-center justify-center min-h-screen bg-matcha-100 p-6 relative z-10">
          <div className="bg-white p-8 md:p-12 rounded-[3rem] shadow-xl max-w-2xl w-full text-center border-8 border-matcha-200">
             <h2 className="text-4xl font-bold text-matcha-900 mb-2">Order Up!</h2>
             <div className="text-stone-400 text-sm uppercase tracking-widest mb-8">Ideally served warm</div>
@@ -307,13 +389,13 @@ const App: React.FC = () => {
                     <img 
                         src={state.selectedCup?.imagePath} 
                         alt="Cup" 
-                        className="w-full h-full object-cover rounded-2xl mask-image-gradient" 
-                        style={{ maskImage: 'linear-gradient(to bottom, black 80%, transparent 100%)' }}
+                        className="w-full h-full object-contain drop-shadow-lg" 
                     />
                 </div>
                 {/* Overlay color to simulate drink content inside generic cup image */}
+                {/* We use mix-blend-multiply so the color shows inside the white parts of the drawn cup */}
                 <div 
-                    className="absolute top-10 left-10 right-10 bottom-10 rounded-full mix-blend-multiply opacity-50 z-20" 
+                    className="absolute top-1/3 left-10 right-10 bottom-8 rounded-b-3xl mix-blend-multiply opacity-60 z-20" 
                     style={{ backgroundColor: state.selectedMatcha?.color }}
                 />
                 <div className="absolute -top-4 -right-4 z-30 bg-yellow-400 text-yellow-900 font-bold px-4 py-2 rounded-full transform rotate-12 shadow-lg">
@@ -341,7 +423,8 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="font-sans text-stone-800">
+    <div className="font-sans text-stone-800 relative bg-matcha-50 overflow-hidden">
+      {renderBackground()}
       {state.phase === GamePhase.START && renderStartScreen()}
       {state.phase === GamePhase.SELECTION && renderSelectionScreen()}
       {state.phase === GamePhase.PREPARATION && renderPreparationScreen()}

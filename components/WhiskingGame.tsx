@@ -1,5 +1,7 @@
+
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { GameState } from '../types';
+import { WHISK_SVG } from '../constants';
 
 interface WhiskingGameProps {
   onComplete: (score: number) => void;
@@ -10,11 +12,18 @@ export const WhiskingGame: React.FC<WhiskingGameProps> = ({ onComplete, color })
   const [score, setScore] = useState(0);
   const [isWhisking, setIsWhisking] = useState(false);
   const [bubbles, setBubbles] = useState<{id: number, x: number, y: number, size: number}[]>([]);
+  const [cursorPos, setCursorPos] = useState({ x: 0, y: 0 });
+  
   const bowlRef = useRef<HTMLDivElement>(null);
   const lastAngleRef = useRef<number | null>(null);
   const progressRef = useRef(0);
   
-  // Audio context for whisking sound effect could go here, but keeping it visual for now.
+  // Track cursor position for the custom whisk visual
+  const updateCursorPos = useCallback((e: MouseEvent | React.MouseEvent) => {
+    // We want the whisk to be relative to the container if possible, 
+    // or fixed to viewport. Viewport is easier for following.
+    setCursorPos({ x: e.clientX, y: e.clientY });
+  }, []);
 
   const handleMouseDown = () => setIsWhisking(true);
   const handleMouseUp = () => {
@@ -27,6 +36,8 @@ export const WhiskingGame: React.FC<WhiskingGameProps> = ({ onComplete, color })
   };
 
   const handleMouseMove = useCallback((e: React.MouseEvent | MouseEvent) => {
+    updateCursorPos(e);
+    
     if (!isWhisking || !bowlRef.current) return;
 
     const rect = bowlRef.current.getBoundingClientRect();
@@ -64,7 +75,7 @@ export const WhiskingGame: React.FC<WhiskingGameProps> = ({ onComplete, color })
     }
 
     lastAngleRef.current = currentAngle;
-  }, [isWhisking]);
+  }, [isWhisking, updateCursorPos]);
 
   useEffect(() => {
     if (isWhisking) {
@@ -84,14 +95,17 @@ export const WhiskingGame: React.FC<WhiskingGameProps> = ({ onComplete, color })
   }, [score, onComplete]);
 
   return (
-    <div className="flex flex-col items-center justify-center p-8 select-none">
+    <div 
+      className="flex flex-col items-center justify-center p-8 select-none cursor-none" 
+      onMouseMove={updateCursorPos} // Ensure we track movement even when not clicking
+    >
       <h3 className="text-2xl font-bold text-matcha-900 mb-4 animate-bounce">
         Whisk in circles! {score}%
       </h3>
       
       <div 
         ref={bowlRef}
-        className="relative w-80 h-80 rounded-full border-8 border-stone-800 bg-stone-100 shadow-xl overflow-hidden cursor-crosshair active:cursor-move transition-transform duration-100 active:scale-95"
+        className="relative w-80 h-80 rounded-full border-8 border-stone-800 bg-stone-100 shadow-xl overflow-hidden active:scale-95 transition-transform duration-100"
         onMouseDown={handleMouseDown}
       >
         {/* Liquid Base */}
@@ -128,20 +142,29 @@ export const WhiskingGame: React.FC<WhiskingGameProps> = ({ onComplete, color })
           />
         ))}
 
-        {/* Whisk Tool Visual (Follows cursor purely via CSS cursor or static center hint) */}
-        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 pointer-events-none text-stone-400 opacity-50">
-          {!isWhisking && (
-            <div className="text-center">
-              <span className="text-4xl">↻</span>
-              <p className="text-xs">Click & Rotate</p>
+        {/* Hint when idle */}
+        {!isWhisking && score < 5 && (
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-50">
+               <div className="border-4 border-dashed border-stone-400 rounded-full w-40 h-40 animate-spin-slow"></div>
             </div>
-          )}
-        </div>
+        )}
       </div>
-      
+
       <p className="mt-6 text-stone-500 font-medium">
-        {isWhisking ? "Whisking..." : "Click and hold to whisk!"}
+        {isWhisking ? "Keep going!" : "Click & hold to whisk"}
       </p>
+
+      {/* Custom Whisk Cursor */}
+      <div 
+        className="fixed pointer-events-none z-50 transform -translate-x-1/2 -translate-y-2/3"
+        style={{ 
+          left: cursorPos.x, 
+          top: cursorPos.y,
+          transform: `translate(-50%, -70%) rotate(${isWhisking ? '-15deg' : '0deg'})`
+        }}
+      >
+        <div dangerouslySetInnerHTML={{ __html: WHISK_SVG }} className="w-24 h-24 drop-shadow-lg" />
+      </div>
     </div>
   );
 };
