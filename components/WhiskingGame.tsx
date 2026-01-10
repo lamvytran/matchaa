@@ -1,6 +1,5 @@
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { GameState } from '../types';
 import { WHISK_SVG } from '../constants';
 
 interface WhiskingGameProps {
@@ -18,14 +17,14 @@ export const WhiskingGame: React.FC<WhiskingGameProps> = ({ onComplete, color })
   const lastAngleRef = useRef<number | null>(null);
   const progressRef = useRef(0);
   
-  // Track cursor position for the custom whisk visual
   const updateCursorPos = useCallback((e: MouseEvent | React.MouseEvent) => {
-    // We want the whisk to be relative to the container if possible, 
-    // or fixed to viewport. Viewport is easier for following.
     setCursorPos({ x: e.clientX, y: e.clientY });
   }, []);
 
-  const handleMouseDown = () => setIsWhisking(true);
+  const handleMouseDown = () => {
+    setIsWhisking(true);
+  };
+  
   const handleMouseUp = () => {
     setIsWhisking(false);
     lastAngleRef.current = null;
@@ -48,28 +47,24 @@ export const WhiskingGame: React.FC<WhiskingGameProps> = ({ onComplete, color })
 
     if (lastAngleRef.current !== null) {
       let delta = Math.abs(currentAngle - lastAngleRef.current);
-      // Handle the wraparound case (e.g. going from PI to -PI)
       if (delta > Math.PI) {
         delta = 2 * Math.PI - delta;
       }
 
-      // Add to progress if moving significantly
       if (delta > 0.1) {
-        progressRef.current += delta * 3; // Multiplier for speed
+        progressRef.current += delta * 3.5; 
         
-        // Cap progress at 100
         const newScore = Math.min(100, Math.floor(progressRef.current));
         setScore(newScore);
 
-        // Add bubbles visually
-        if (Math.random() > 0.8) {
+        if (Math.random() > 0.7) {
           const newBubble = {
             id: Date.now() + Math.random(),
-            x: Math.random() * 80 + 10, // % position
+            x: Math.random() * 80 + 10,
             y: Math.random() * 80 + 10,
-            size: Math.random() * 10 + 5
+            size: Math.random() * 12 + 4
           };
-          setBubbles(prev => [...prev.slice(-15), newBubble]);
+          setBubbles(prev => [...prev.slice(-25), newBubble]);
         }
       }
     }
@@ -90,59 +85,56 @@ export const WhiskingGame: React.FC<WhiskingGameProps> = ({ onComplete, color })
 
   useEffect(() => {
     if (score >= 100) {
+      setIsWhisking(false);
       onComplete(100);
     }
   }, [score, onComplete]);
 
   return (
     <div 
-      className="flex flex-col items-center justify-center p-8 select-none cursor-none" 
-      onMouseMove={updateCursorPos} // Ensure we track movement even when not clicking
+      className="flex flex-col items-center justify-center p-8 select-none cursor-none"
+      onMouseMove={updateCursorPos}
     >
       <h3 className="text-2xl font-bold text-matcha-900 mb-4 animate-bounce">
         Whisk in circles! {score}%
       </h3>
-      
+
       <div 
         ref={bowlRef}
-        className="relative w-80 h-80 rounded-full border-8 border-stone-800 bg-stone-100 shadow-xl overflow-hidden active:scale-95 transition-transform duration-100"
+        className={`relative w-80 h-80 rounded-full border-8 border-stone-800 bg-stone-100 shadow-xl overflow-hidden transition-all duration-100
+          ${isWhisking ? 'animate-shake' : 'active:scale-95'}`}
         onMouseDown={handleMouseDown}
       >
-        {/* Liquid Base */}
         <div 
-          className="absolute bottom-0 w-full transition-all duration-300 ease-out"
+          className="absolute bottom-0 w-full transition-all duration-700 ease-in-out"
           style={{ 
             height: '70%', 
             backgroundColor: color,
-            opacity: 0.8 + (score / 500) // Gets more opaque as you whisk
+            opacity: 0.85 + (score / 1000)
           }}
         />
 
-        {/* Froth Overlay */}
         <div 
-          className="absolute top-0 left-0 w-full h-full pointer-events-none transition-opacity duration-300"
+          className="absolute top-0 left-0 w-full h-full pointer-events-none transition-all duration-1000"
           style={{ 
-            background: `radial-gradient(circle, rgba(255,255,255,0.4) 0%, transparent 60%)`,
+            background: `radial-gradient(circle at center, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0.2) 60%, transparent 80%)`,
             opacity: score / 100
           }}
         />
 
-        {/* Bubbles */}
         {bubbles.map(b => (
           <div
             key={b.id}
-            className="absolute rounded-full bg-white/60 animate-ping"
+            className="absolute rounded-full bg-white/70 animate-pulse"
             style={{
               left: `${b.x}%`,
               top: `${b.y}%`,
               width: `${b.size}px`,
               height: `${b.size}px`,
-              animationDuration: '3s'
             }}
           />
         ))}
 
-        {/* Hint when idle */}
         {!isWhisking && score < 5 && (
             <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-50">
                <div className="border-4 border-dashed border-stone-400 rounded-full w-40 h-40 animate-spin-slow"></div>
@@ -154,9 +146,8 @@ export const WhiskingGame: React.FC<WhiskingGameProps> = ({ onComplete, color })
         {isWhisking ? "Keep going!" : "Click & hold to whisk"}
       </p>
 
-      {/* Custom Whisk Cursor */}
       <div 
-        className="fixed pointer-events-none z-50 transform -translate-x-1/2 -translate-y-2/3"
+        className="fixed pointer-events-none z-50 transform transition-opacity duration-300"
         style={{ 
           left: cursorPos.x, 
           top: cursorPos.y,

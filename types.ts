@@ -1,3 +1,4 @@
+
 export enum GamePhase {
   START = 'START',
   SELECTION = 'SELECTION',
@@ -9,8 +10,16 @@ export enum PreparationStep {
   SCOOP = 'SCOOP',
   POUR_WATER = 'POUR_WATER',
   WHISK = 'WHISK',
-  POUR_MILK = 'POUR_MILK', // Optional based on selection
+  POUR_MILK = 'POUR_MILK',
+  ADD_TOPPING = 'ADD_TOPPING',
   FINISH = 'FINISH'
+}
+
+export interface ToppingOption {
+  id: string;
+  name: string;
+  color: string;
+  icon?: string;
 }
 
 export interface MatchaOption {
@@ -23,7 +32,8 @@ export interface MatchaOption {
 export interface CupOption {
   id: string;
   name: string;
-  imagePath: string; // Using picsum/placeholder for now
+  imagePath: string;
+  liquidPath: string; // SVG path specifically for the liquid area
   style: 'traditional' | 'modern' | 'glass';
 }
 
@@ -40,9 +50,11 @@ export interface GameState {
   selectedMatcha: MatchaOption | null;
   selectedCup: CupOption | null;
   selectedMilk: MilkOption | null;
-  whiskScore: number; // 0 to 100
-  waterLevel: number; // 0 to 100
-  milkLevel: number; // 0 to 100
+  selectedTopping: ToppingOption | null;
+  whiskScore: number;
+  waterLevel: number;
+  milkLevel: number;
   reviewText: string | null;
-  isReviewLoading: boolean;
+  generatedImageUrl: string | null;
+  isResultLoading: boolean;
 }

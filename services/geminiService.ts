@@ -1,3 +1,4 @@
+
 import { GoogleGenAI } from "@google/genai";
 import { GameState } from "../types";
 
@@ -14,36 +15,61 @@ export const generateTeaReview = async (gameState: GameState): Promise<string> =
   const ai = getClient();
   if (!ai) return "Oh no! I couldn't write a review due to a missing key. But it looks delicious!";
 
-  const { selectedMatcha, selectedCup, selectedMilk, whiskScore } = gameState;
-
-  if (!selectedMatcha || !selectedCup || !selectedMilk) {
-      return "An empty cup? How mysterious!";
-  }
+  const { selectedMatcha, selectedCup, selectedMilk, selectedTopping, whiskScore } = gameState;
 
   const prompt = `
     You are a cute, bubbly Japanese tea master character in a video game.
     The player has just made a matcha drink.
     
-    Here are the details:
-    - Matcha Type: ${selectedMatcha.name}
-    - Cup Style: ${selectedCup.name}
-    - Liquid/Mix: ${selectedMilk.name}
-    - Whisking Skill Score (0-100): ${whiskScore} (Higher is better, meaning frothier and smoother)
+    Details:
+    - Matcha: ${selectedMatcha?.name}
+    - Cup: ${selectedCup?.name}
+    - Milk: ${selectedMilk?.name}
+    - Topping: ${selectedTopping?.name || 'None'}
+    - Whisking Skill: ${whiskScore}/100
     
     Write a short, kawaii review (max 3 sentences). 
-    If the whisk score is low (<50), gently encourage them to whisk faster next time to get more foam.
-    If the score is high (>80), praise their frothiness!
     Use 1 or 2 emojis.
   `;
 
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3-flash-preview',
       contents: prompt,
     });
     return response.text || "Yum! It looks tasty!";
   } catch (error) {
     console.error("Error generating review:", error);
-    return "The tea spirits are quiet today, but your tea looks wonderful! 🍵";
+    return "Your tea looks wonderful! 🍵";
+  }
+};
+
+export const generateDrinkImage = async (gameState: GameState): Promise<string | null> => {
+  const ai = getClient();
+  if (!ai) return null;
+
+  const { selectedMatcha, selectedCup, selectedMilk, selectedTopping } = gameState;
+
+  const prompt = `A professional, high-quality food photography shot of a ${selectedMatcha?.name} latte. 
+  It is served in a ${selectedCup?.name} cup. 
+  The drink is made with ${selectedMilk?.name} and beautifully topped with ${selectedTopping?.id === 'none' ? 'a smooth green froth' : selectedTopping?.name}.
+  The setting is a minimalist, zen Japanese tea house with soft natural lighting, some cherry blossoms in the background. 
+  High resolution, aesthetic, warm and inviting, 4k.`;
+
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash-image',
+      contents: { parts: [{ text: prompt }] },
+    });
+
+    for (const part of response.candidates[0].content.parts) {
+      if (part.inlineData) {
+        return `data:image/png;base64,${part.inlineData.data}`;
+      }
+    }
+    return null;
+  } catch (error) {
+    console.error("Error generating drink image:", error);
+    return null;
   }
 };
